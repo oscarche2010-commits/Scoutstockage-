@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user roles and group membership",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["manager", "chef"] },
+        "groupId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "groupId", "groupName"]
+    },
+    "Item": {
+      "title": "Inventory Item",
+      "description": "An item in the scouting inventory",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "condition": { "type": "string", "enum": ["good", "defective"] },
+        "isBorrowable": { "type": "boolean" },
+        "groupId": { "type": "string" },
+        "description": { "type": "string" },
+        "defectDescription": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "condition", "isBorrowable", "groupId"]
+    },
+    "Group": {
+      "title": "Scout Group",
+      "description": "A group that owns inventory",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "accessCode": { "type": "string" },
+        "managerId": { "type": "string" },
+        "memberCount": { "type": "number" },
+        "territory": { "type": "string" },
+        "address": { "type": "string" },
+        "coordinates": {
+           "type": "object",
+           "properties": {
+             "lat": { "type": "number" },
+             "lng": { "type": "number" }
+           }
+        }
+      },
+      "required": ["name", "accessCode", "managerId"]
+    },
+    "Event": {
+      "title": "Scout Event",
+      "description": "An event involving group items",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "endDate": { "type": "string", "format": "date-time" },
+        "location": { "type": "string" },
+        "groupId": { "type": "string" },
+        "assignedItemIds": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "requestedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "startDate", "endDate", "groupId", "status"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "System alerts for users",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["event_accepted", "event_rejected", "event_requested", "item_defective", "item_added"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "read": { "type": "boolean" },
+        "link": { "type": "string" }
+      },
+      "required": ["userId", "groupId", "title", "message", "type", "createdAt", "read"]
+    }
+  },
+  "firestore": {
+    "/userProfiles/{userId}": {
+      "schema": "UserProfile",
+      "description": "Maps users to their roles and groups"
+    },
+    "/items/{itemId}": {
+      "schema": "Item",
+      "description": "Inventory items belong to a specific group"
+    },
+    "/groups/{groupId}": {
+      "schema": "Group",
+      "description": "Group metadata and access codes"
+    },
+    "/events/{eventId}": {
+      "schema": "Event",
+      "description": "Events and equipment allocations"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Targeted notifications for specific users"
+    }
+  }
+}

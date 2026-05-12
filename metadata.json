@@ -1,0 +1,6 @@
+{
+  "name": "ScoutStock - Gestion de Local",
+  "description": "Application complète de gestion de matériel, calendrier d'événements et maintenance pour les groupes scouts.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}

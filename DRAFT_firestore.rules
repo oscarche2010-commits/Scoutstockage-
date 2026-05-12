@@ -1,0 +1,153 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- 3. Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      // Mandating verification for security as per pillar instructions.
+      // Achille (unverified) can READ but not WRITE.
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Single-doc profile lookup
+    function getProfile() {
+      return get(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data;
+    }
+
+    function isMemberOf(groupId) {
+      return isSignedIn() && getProfile().groupId == groupId;
+    }
+
+    function getRole() {
+      return getProfile().role;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- 2. Validation Blueprints ---
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['role', 'groupId', 'groupName']) &&
+             data.role in ['manager', 'chef'] &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.groupName is string && data.groupName.size() > 0 && data.groupName.size() <= 100;
+    }
+
+    function isValidItem(data) {
+      return data.keys().hasAll(['name', 'category', 'condition', 'isBorrowable', 'groupId']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.category is string &&
+             data.condition in ['good', 'defective'] &&
+             data.isBorrowable is bool &&
+             data.groupId is string && data.groupId.size() <= 128;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'startDate', 'endDate', 'type', 'unit', 'groupId', 'status']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.startDate is timestamp &&
+             data.endDate is timestamp &&
+             data.type is string &&
+             data.unit is string &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.status in ['pending', 'accepted', 'rejected'];
+    }
+
+    // --- Match Blocks ---
+
+    // User Profiles
+    match /userProfiles/{userId} {
+      allow get: if isSignedIn() && (isOwner(userId) || isMemberOf(resource.data.groupId));
+      allow list: if isSignedIn() && isMemberOf(resource.data.groupId) && getRole() == 'manager';
+      
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
+      allow update: if isOwner(userId) && (
+        (getRole() == 'manager' && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'updatedAt', 'groupId', 'role']) && isValidUserProfile(incoming())) ||
+        (getRole() == 'chef' && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']) && isValidUserProfile(incoming()))
+      );
+      allow delete: if isOwner(userId) && getRole() == 'manager';
+    }
+
+    // Groups
+    match /groups/{groupId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn(); // For onboarding
+      allow create: if isEmailVerified() && isOwner(incoming().managerId) && groupId == request.auth.uid;
+      allow update: if isEmailVerified() && isMemberOf(groupId) && getRole() == 'manager';
+    }
+
+    // Items
+    match /items/{itemId} {
+      allow get, list: if isSignedIn() && isMemberOf(resource.data.groupId);
+      
+      allow create: if isEmailVerified() && isValidId(itemId) && isMemberOf(incoming().groupId) && isValidItem(incoming()) && (
+        exists(/databases/$(database)/documents/groups/$(incoming().groupId))
+      );
+      
+      allow update: if isEmailVerified() && isValidId(itemId) && isMemberOf(existing().groupId) && (
+        (getRole() == 'manager' && isValidItem(incoming())) ||
+        (getRole() == 'chef' && incoming().diff(existing()).affectedKeys().hasOnly(['condition', 'defectDescription', 'updatedAt']) && isValidItem(incoming()))
+      );
+      
+      allow delete: if isEmailVerified() && isMemberOf(existing().groupId) && getRole() == 'manager';
+    }
+
+    // Categories
+    match /categories/{categoryId} {
+      allow read: if isSignedIn() && isMemberOf(resource.data.groupId);
+      allow write: if isEmailVerified() && isMemberOf(incoming().groupId) && getRole() == 'manager';
+    }
+
+    // Events
+    match /events/{eventId} {
+      allow get, list: if isSignedIn() && isMemberOf(resource.data.groupId);
+      
+      allow create: if isEmailVerified() && isValidId(eventId) && isMemberOf(incoming().groupId) && isValidEvent(incoming()) && (
+        (getRole() == 'manager' && incoming().status == 'accepted') ||
+        (getRole() == 'chef' && incoming().status == 'pending')
+      );
+      
+      allow update: if isEmailVerified() && isValidId(eventId) && isMemberOf(existing().groupId) && (
+        (getRole() == 'manager' && isValidEvent(incoming())) ||
+        (
+          getRole() == 'chef' && 
+          existing().status == 'pending' && 
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'startDate', 'endDate', 'location', 'assignedItemIds', 'type', 'unit', 'description', 'updatedAt', 'requestedBy', 'groupId']) &&
+          isValidEvent(incoming())
+        )
+      );
+      allow delete: if isEmailVerified() && isMemberOf(existing().groupId) && (getRole() == 'manager' || (getRole() == 'chef' && existing().status == 'pending'));
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get, list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isMemberOf(incoming().groupId) && isValidId(notificationId);
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
